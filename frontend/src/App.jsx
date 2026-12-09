@@ -1,6 +1,7 @@
 
 import { useEffect, useState } from "react";
 import socket from "./socket/socket";
+import YouTubePlayer from "./components/YouTubePlayer";
 
 function App() {
   const [username, setUsername] = useState("");
@@ -52,9 +53,8 @@ function App() {
     setPlaybackStatus("Paused");
   };
 
-socket.on("play", handlePlay);
-socket.on("pause", handlePause);
-
+    socket.on("play", handlePlay);
+    socket.on("pause", handlePause);
     socket.on("room_created", handleRoomCreated);
     socket.on("room_joined", handleRoomJoined);
     socket.on("participants_updated", handleParticipantsUpdated);
@@ -152,7 +152,7 @@ socket.on("pause", handlePause);
       ) : (
         <div>
           <h2>Room: {currentRoom}</h2>
-
+          <YouTubePlayer />
           <p>{message}</p>
 
           <h3>Your Role: {currentRole}</h3>
@@ -178,6 +178,25 @@ socket.on("pause", handlePause);
                     Promote to Moderator
                   </button>
                 )}
+                  {currentRole === "Participant" && (
+                    <p>You can watch, but cannot control playback.</p>
+                  )}
+
+                  <h3>Playback Controls</h3>
+
+                <p>Status: {playbackStatus}</p>
+
+                  {(currentRole === "Host" || currentRole === "Moderator") && (
+                     <>
+                     <button onClick={() => socket.emit("play")}>
+                       Play
+                     </button>
+
+                     <button onClick={() => socket.emit("pause")}>
+                      Pause
+                    </button>
+                    </>
+                  )}
             </div>
           ))}
         </div>
