@@ -8,44 +8,74 @@ function App() {
   const [currentRoom, setCurrentRoom] = useState("");
   const [participants, setParticipants] = useState([]);
   const [message, setMessage] = useState("");
+  const [playbackStatus, setPlaybackStatus] = useState("Paused");
 
+  // Listen for server events
   useEffect(() => {
-    socket.on("room_created", (data) => {
+    const handleRoomCreated = (data) => {
       setCurrentRoom(data.roomId);
       setRoomId(data.roomId);
       setParticipants(data.participants);
       setMessage("Room created successfully!");
-    });
+    };
 
-    socket.on("room_joined", (data) => {
+    const handleRoomJoined = (data) => {
       setCurrentRoom(data.roomId);
       setParticipants(data.participants);
       setMessage("Joined room successfully!");
-    });
+    };
 
-    socket.on("participants_updated", (data) => {
+    const handleParticipantsUpdated = (data) => {
       setParticipants(data);
-    });
+    };
 
-    socket.on("error_message", (data) => {
+    const handleRoleAssigned = (data) => {
+      setParticipants(data.participants);
+      setMessage("Participant role updated successfully!");
+    };
+
+    const handleError = (data) => {
       setMessage(data);
-    });
+    };
 
-    socket.on("room_closed", (data) => {
+    const handleRoomClosed = (data) => {
       setMessage(data);
       setCurrentRoom("");
       setParticipants([]);
-    });
+    };
 
+   const handlePlay = () => {
+    setPlaybackStatus("Playing");
+   };
+
+  const handlePause = () => {
+    setPlaybackStatus("Paused");
+  };
+
+socket.on("play", handlePlay);
+socket.on("pause", handlePause);
+
+    socket.on("room_created", handleRoomCreated);
+    socket.on("room_joined", handleRoomJoined);
+    socket.on("participants_updated", handleParticipantsUpdated);
+    socket.on("role_assigned", handleRoleAssigned);
+    socket.on("error_message", handleError);
+    socket.on("room_closed", handleRoomClosed);
+
+    // Cleanup listeners
     return () => {
-      socket.off("room_created");
-      socket.off("room_joined");
-      socket.off("participants_updated");
-      socket.off("error_message");
-      socket.off("room_closed");
+      socket.off("room_created", handleRoomCreated);
+      socket.off("room_joined", handleRoomJoined);
+      socket.off("participants_updated", handleParticipantsUpdated);
+      socket.off("role_assigned", handleRoleAssigned);
+      socket.off("error_message", handleError);
+      socket.off("room_closed", handleRoomClosed);
+      socket.off("play", handlePlay);
+      socket.off("pause", handlePause);
     };
   }, []);
 
+  // CREATE ROOM
   const createRoom = () => {
     if (!username.trim()) {
       setMessage("Please enter your username");
@@ -57,6 +87,7 @@ function App() {
     });
   };
 
+  // JOIN ROOM
   const joinRoom = () => {
     if (!username.trim() || !roomId.trim()) {
       setMessage("Enter username and room ID");
@@ -68,6 +99,21 @@ function App() {
       roomId: roomId.trim().toUpperCase(),
     });
   };
+
+  // PROMOTE PARTICIPANT
+  const assignModerator = (userId) => {
+    socket.emit("assign_role", {
+      userId,
+      role: "Moderator",
+    });
+  };
+
+  // Get current user's role
+  const currentUser = participants.find(
+    (user) => user.userId === socket.id
+  );
+
+  const currentRole = currentUser?.role;
 
   return (
     <div style={{ padding: "30px", fontFamily: "Arial" }}>
@@ -81,13 +127,15 @@ function App() {
             onChange={(e) => setUsername(e.target.value)}
           />
 
-          <br /><br />
+          <br />
+          <br />
 
           <button onClick={createRoom}>
             Create Room
           </button>
 
-          <br /><br />
+          <br />
+          <br />
 
           <input
             placeholder="Enter Room ID"
@@ -107,12 +155,30 @@ function App() {
 
           <p>{message}</p>
 
-          <h3>Participants ({participants.length})</h3>
+          <h3>Your Role: {currentRole}</h3>
+
+          <h3>
+            Participants ({participants.length})
+          </h3>
 
           {participants.map((user) => (
-            <p key={user.userId}>
-              {user.username} - {user.role}
-            </p>
+            <div key={user.userId}>
+              <p>
+                {user.username} - {user.role}
+              </p>
+
+              {currentRole === "Host" &&
+                user.role === "Participant" &&
+                user.userId !== socket.id && (
+                  <button
+                    onClick={() =>
+                      assignModerator(user.userId)
+                    }
+                  >
+                    Promote to Moderator
+                  </button>
+                )}
+            </div>
           ))}
         </div>
       )}
