@@ -1,9 +1,7 @@
 
 import YouTube from "react-youtube";
 
-function YouTubePlayer({ onReady }) {
-  const videoId = "8QWwrmfh1Xc";
-
+function YouTubePlayer({ videoId, onReady }) {
   const opts = {
     height: "390",
     width: "640",
@@ -19,8 +17,6 @@ function YouTubePlayer({ onReady }) {
 
   const handleReady = (event) => {
     console.log("YouTube player is ready!");
-
-    // Pass the actual player instance to App.jsx
     onReady(event.target);
   };
 
@@ -42,7 +38,6 @@ function YouTubePlayer({ onReady }) {
           onReady={handleReady}
         />
 
-        {/* Prevent direct interaction with YouTube */}
         <div
           style={{
             position: "absolute",

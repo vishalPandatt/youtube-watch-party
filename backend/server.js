@@ -217,6 +217,58 @@ io.on("connection", (socket) => {
     console.log(`${participant.username} is now ${role}`);
   });
 
+
+  // REMOVE PARTICIPANT (HOST ONLY)
+  socket.on("remove_participant", ({ userId }) => {
+    const roomId = socket.data.roomId;
+    const room = rooms[roomId];
+
+    // Only Host can remove participants
+    if (!room || room.host !== socket.id) {
+      socket.emit("error_message", "Only Host can remove participants");
+      return;
+    }
+
+    // Host cannot remove themselves
+    if (!userId || userId === socket.id) {
+      socket.emit("error_message", "Invalid participant");
+      return;
+    }
+
+    const participant = room.participants.find(
+      (user) => user.userId === userId
+    );
+
+    if (!participant) {
+      socket.emit("error_message", "Participant not found");
+      return;
+    }
+
+    const targetSocket = io.sockets.sockets.get(userId);
+
+    // Remove participant from room data
+    room.participants = room.participants.filter(
+      (user) => user.userId !== userId
+    );
+
+    if (targetSocket) {
+      targetSocket.emit(
+        "removed_from_room",
+        "Host removed you from the room."
+      );
+
+      targetSocket.leave(roomId);
+      targetSocket.data.roomId = null;
+      targetSocket.data.role = null;
+    }
+
+    // Update remaining participants
+    io.to(roomId).emit("participants_updated", room.participants);
+
+    console.log(`${participant.username} was removed from ${roomId}`);
+  });
+
+
   // 4. PLAY VIDEO
   socket.on("play", () => {
     if (!canControlPlayback(socket)) {

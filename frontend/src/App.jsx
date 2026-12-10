@@ -48,6 +48,13 @@ function App() {
       setMessage("Room created successfully!");
     };
 
+    const handleRemovedFromRoom = (data) => {
+   setMessage(data);
+   setCurrentRoom("");
+   setParticipants([]);
+   setPlaybackStatus("Paused");
+    };
+
     const handleRoomJoined = (data) => {
       setCurrentRoom(data.roomId);
       setParticipants(data.participants);
@@ -97,6 +104,7 @@ function App() {
     socket.on("play", handlePlay);
     socket.on("pause", handlePause);
     socket.on("seek", handleSeek);
+    socket.on("removed_from_room", handleRemovedFromRoom);
 
     return () => {
       socket.off("room_created", handleRoomCreated);
@@ -108,6 +116,7 @@ function App() {
       socket.off("play", handlePlay);
       socket.off("pause", handlePause);
       socket.off("seek", handleSeek);
+      socket.off("removed_from_room", handleRemovedFromRoom);
     };
   }, []);
 
@@ -236,7 +245,20 @@ function App() {
                   >
                     Promote to Moderator
                   </button>
+                  
                 )}
+                {currentRole === "Host" &&
+                  user.userId !== socket.id && (
+                  <button
+                    onClick={() =>
+                   socket.emit("remove_participant", {
+                   userId: user.userId,
+                  })
+              }
+                  >
+                   Remove Participant
+                 </button>
+  )}
             </div>
           ))}
 
