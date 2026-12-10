@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import socket from "./socket/socket";
 import YouTubePlayer from "./components/YouTubePlayer";
 
@@ -10,6 +10,13 @@ function App() {
   const [participants, setParticipants] = useState([]);
   const [message, setMessage] = useState("");
   const [playbackStatus, setPlaybackStatus] = useState("Paused");
+
+  const playerRef = useRef(null);
+
+  // Store YouTube player instance
+  const handlePlayerReady = (player) => {
+    playerRef.current = player;
+  };
 
   // Listen for server events
   useEffect(() => {
@@ -45,13 +52,17 @@ function App() {
       setParticipants([]);
     };
 
-   const handlePlay = () => {
-    setPlaybackStatus("Playing");
-   };
+    // Receive playback events from server
+    // IMPORTANT: Do not emit events from these handlers.
+    const handlePlay = () => {
+      playerRef.current?.playVideo();
+      setPlaybackStatus("Playing");
+    };
 
-  const handlePause = () => {
-    setPlaybackStatus("Paused");
-  };
+    const handlePause = () => {
+      playerRef.current?.pauseVideo();
+      setPlaybackStatus("Paused");
+    };
 
     socket.on("play", handlePlay);
     socket.on("pause", handlePause);
@@ -62,16 +73,15 @@ function App() {
     socket.on("error_message", handleError);
     socket.on("room_closed", handleRoomClosed);
 
-    // Cleanup listeners
     return () => {
+      socket.off("play", handlePlay);
+      socket.off("pause", handlePause);
       socket.off("room_created", handleRoomCreated);
       socket.off("room_joined", handleRoomJoined);
       socket.off("participants_updated", handleParticipantsUpdated);
       socket.off("role_assigned", handleRoleAssigned);
       socket.off("error_message", handleError);
       socket.off("room_closed", handleRoomClosed);
-      socket.off("play", handlePlay);
-      socket.off("pause", handlePause);
     };
   }, []);
 
@@ -108,12 +118,33 @@ function App() {
     });
   };
 
+  // PLAY VIDEO
+  const playVideo = () => {
+    // Play immediately in the current browser
+    playerRef.current?.playVideo();
+
+    // Notify other users through server
+    socket.emit("play");
+  };
+
+  // PAUSE VIDEO
+  const pauseVideo = () => {
+    // Pause immediately in the current browser
+    playerRef.current?.pauseVideo();
+
+    // Notify other users through server
+    socket.emit("pause");
+  };
+
   // Get current user's role
   const currentUser = participants.find(
     (user) => user.userId === socket.id
   );
 
   const currentRole = currentUser?.role;
+
+  const canControl =
+    currentRole === "Host" || currentRole === "Moderator";
 
   return (
     <div style={{ padding: "30px", fontFamily: "Arial" }}>
@@ -152,14 +183,14 @@ function App() {
       ) : (
         <div>
           <h2>Room: {currentRoom}</h2>
-          <YouTubePlayer />
+
+          <YouTubePlayer onReady={handlePlayerReady} />
+
           <p>{message}</p>
 
           <h3>Your Role: {currentRole}</h3>
 
-          <h3>
-            Participants ({participants.length})
-          </h3>
+          <h3>Participants ({participants.length})</h3>
 
           {participants.map((user) => (
             <div key={user.userId}>
@@ -171,34 +202,33 @@ function App() {
                 user.role === "Participant" &&
                 user.userId !== socket.id && (
                   <button
-                    onClick={() =>
-                      assignModerator(user.userId)
-                    }
+                    onClick={() => assignModerator(user.userId)}
                   >
                     Promote to Moderator
                   </button>
                 )}
-                  {currentRole === "Participant" && (
-                    <p>You can watch, but cannot control playback.</p>
-                  )}
-
-                  <h3>Playback Controls</h3>
-
-                <p>Status: {playbackStatus}</p>
-
-                  {(currentRole === "Host" || currentRole === "Moderator") && (
-                     <>
-                     <button onClick={() => socket.emit("play")}>
-                       Play
-                     </button>
-
-                     <button onClick={() => socket.emit("pause")}>
-                      Pause
-                    </button>
-                    </>
-                  )}
             </div>
           ))}
+
+          <hr />
+
+          <h3>Playback Controls</h3>
+
+          <p>Status: {playbackStatus}</p>
+
+          {canControl ? (
+            <>
+              <button onClick={playVideo}>
+                Play
+              </button>
+
+              <button onClick={pauseVideo}>
+                Pause
+              </button>
+            </>
+          ) : (
+            <p>You can watch, but cannot control playback.</p>
+          )}
         </div>
       )}
     </div>
