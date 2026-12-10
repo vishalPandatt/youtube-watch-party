@@ -11,22 +11,13 @@ const allowedOrigins = [
   process.env.CLIENT_URL,
 ].filter(Boolean);
 
-app.use(
-  cors({
-    origin: allowedOrigins,
-    methods: ["GET", "POST"],
-  })
-);
-
+app.use(cors({ origin: allowedOrigins, methods: ["GET", "POST"] }));
 app.use(express.json());
 
 const server = http.createServer(app);
 
 const io = new Server(server, {
-  cors: {
-    origin: allowedOrigins,
-    methods: ["GET", "POST"],
-  },
+  cors: { origin: allowedOrigins, methods: ["GET", "POST"] },
 });
 
 // Temporary in-memory room storage
@@ -36,24 +27,18 @@ app.get("/", (req, res) => {
   res.send("Watch Party Server Running!");
 });
 
-// Generate unique room ID
 function generateRoomId() {
   let roomId;
 
   do {
-    roomId = Math.random()
-      .toString(36)
-      .substring(2, 8)
-      .toUpperCase();
+    roomId = Math.random().toString(36).substring(2, 8).toUpperCase();
   } while (rooms[roomId]);
 
   return roomId;
 }
 
-// Check playback permission
 function canControlPlayback(socket) {
   const room = rooms[socket.data.roomId];
-
   if (!room) return false;
 
   const participant = room.participants.find(
@@ -62,12 +47,29 @@ function canControlPlayback(socket) {
 
   return (
     participant &&
-    (participant.role === "Host" ||
-      participant.role === "Moderator")
+    (participant.role === "Host" || participant.role === "Moderator")
   );
 }
 
-// Socket connection
+function isValidVideoId(videoId) {
+  return (
+    typeof videoId === "string" &&
+    /^[a-zA-Z0-9_-]{11}$/.test(videoId)
+  );
+}
+
+function performApprovedAction(roomId, action, payload) {
+  if (action === "play" || action === "pause") {
+    io.to(roomId).emit(action);
+  } else if (action === "seek") {
+    io.to(roomId).emit("seek", { time: payload.time });
+  } else if (action === "change_video") {
+    io.to(roomId).emit("change_video", {
+      videoId: payload.videoId,
+    });
+  }
+}
+
 io.on("connection", (socket) => {
   console.log("User connected:", socket.id);
 
@@ -88,16 +90,12 @@ io.on("connection", (socket) => {
     rooms[roomId] = {
       host: socket.id,
       participants: [
-        {
-          userId: socket.id,
-          username: cleanUsername,
-          role: "Host",
-        },
+        { userId: socket.id, username: cleanUsername, role: "Host" },
       ],
+      pendingRequests: [],
     };
 
     socket.join(roomId);
-
     socket.data.roomId = roomId;
     socket.data.username = cleanUsername;
     socket.data.role = "Host";
@@ -145,7 +143,6 @@ io.on("connection", (socket) => {
     room.participants.push(participant);
 
     socket.join(roomId);
-
     socket.data.roomId = roomId;
     socket.data.username = cleanUsername;
     socket.data.role = "Participant";
@@ -156,11 +153,7 @@ io.on("connection", (socket) => {
     });
 
     socket.to(roomId).emit("user_joined", participant);
-
-    io.to(roomId).emit(
-      "participants_updated",
-      room.participants
-    );
+    io.to(roomId).emit("participants_updated", room.participants);
 
     console.log(`${cleanUsername} joined room ${roomId}`);
   });
@@ -169,15 +162,11 @@ io.on("connection", (socket) => {
   socket.on("assign_role", (data) => {
     const userId = data?.userId;
     const role = data?.role;
-
     const roomId = socket.data.roomId;
     const room = rooms[roomId];
 
     if (!room || room.host !== socket.id) {
-      socket.emit(
-        "error_message",
-        "Only Host can assign roles"
-      );
+      socket.emit("error_message", "Only Host can assign roles");
       return;
     }
 
@@ -198,10 +187,7 @@ io.on("connection", (socket) => {
     participant.role = role;
 
     const targetSocket = io.sockets.sockets.get(userId);
-
-    if (targetSocket) {
-      targetSocket.data.role = role;
-    }
+    if (targetSocket) targetSocket.data.role = role;
 
     io.to(roomId).emit("role_assigned", {
       userId,
@@ -219,10 +205,7 @@ io.on("connection", (socket) => {
     const room = rooms[roomId];
 
     if (!room || room.host !== socket.id) {
-      socket.emit(
-        "error_message",
-        "Only Host can remove participants"
-      );
+      socket.emit("error_message", "Only Host can remove participants");
       return;
     }
 
@@ -246,26 +229,129 @@ io.on("connection", (socket) => {
       (user) => user.userId !== userId
     );
 
+    room.pendingRequests = room.pendingRequests.filter(
+      (request) => request.userId !== userId
+    );
+
     if (targetSocket) {
       targetSocket.emit(
         "removed_from_room",
         "Host removed you from the room."
       );
-
       targetSocket.leave(roomId);
       targetSocket.data.roomId = null;
       targetSocket.data.role = null;
     }
 
-    io.to(roomId).emit(
-      "participants_updated",
-      room.participants
-    );
+    io.to(roomId).emit("participants_updated", room.participants);
+    io.to(roomId).emit("pending_requests_updated", room.pendingRequests);
 
     console.log(`${participant.username} was removed from ${roomId}`);
   });
 
-  // 5. PLAY VIDEO
+  // 5. PARTICIPANT REQUESTS AN ACTION
+  socket.on("request_action", (data) => {
+    const roomId = socket.data.roomId;
+    const room = rooms[roomId];
+
+    if (!room || socket.data.role !== "Participant") {
+      socket.emit("error_message", "Only Participants need to request approval");
+      return;
+    }
+
+    const action = data?.action;
+    const payload = data?.payload || {};
+
+    if (!["play", "pause", "seek", "change_video"].includes(action)) {
+      socket.emit("error_message", "Invalid requested action");
+      return;
+    }
+
+    if (action === "seek") {
+      const time = Number(payload.time);
+
+      if (!Number.isFinite(time) || time < 0) {
+        socket.emit("error_message", "Invalid seek position");
+        return;
+      }
+
+      payload.time = time;
+    }
+
+    if (action === "change_video" && !isValidVideoId(payload.videoId)) {
+      socket.emit("error_message", "Invalid YouTube video ID");
+      return;
+    }
+
+    const request = {
+      requestId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      userId: socket.id,
+      username: socket.data.username,
+      action,
+      payload,
+    };
+
+    room.pendingRequests.push(request);
+
+    io.to(roomId).emit("pending_requests_updated", room.pendingRequests);
+    socket.emit("request_sent", "Your request was sent for approval.");
+
+    console.log(
+      `${socket.data.username} requested ${action} in room ${roomId}`
+    );
+  });
+
+  // 6. HOST OR MODERATOR APPROVES / REJECTS
+  socket.on("respond_to_request", (data) => {
+    const roomId = socket.data.roomId;
+    const room = rooms[roomId];
+
+    if (!room || !canControlPlayback(socket)) {
+      socket.emit("error_message", "Only Host or Moderator can respond");
+      return;
+    }
+
+    const requestId = data?.requestId;
+    const approved = data?.approved;
+
+    if (typeof approved !== "boolean") {
+      socket.emit("error_message", "Invalid approval response");
+      return;
+    }
+
+    const requestIndex = room.pendingRequests.findIndex(
+      (request) => request.requestId === requestId
+    );
+
+    if (requestIndex === -1) {
+      socket.emit("error_message", "Request not found");
+      return;
+    }
+
+    const [request] = room.pendingRequests.splice(requestIndex, 1);
+
+    if (approved) {
+      performApprovedAction(roomId, request.action, request.payload);
+
+      io.to(request.userId).emit(
+        "request_result",
+        `Your ${request.action} request was approved.`
+      );
+    } else {
+      io.to(request.userId).emit(
+        "request_result",
+        `Your ${request.action} request was rejected.`
+      );
+    }
+
+    io.to(roomId).emit("pending_requests_updated", room.pendingRequests);
+
+    console.log(
+      `${request.action} request ${approved ? "approved" : "rejected"}`
+    );
+  });
+
+  // 7. PLAY VIDEO
   socket.on("play", () => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
@@ -275,7 +361,7 @@ io.on("connection", (socket) => {
     socket.to(socket.data.roomId).emit("play");
   });
 
-  // 6. PAUSE VIDEO
+  // 8. PAUSE VIDEO
   socket.on("pause", () => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
@@ -285,7 +371,7 @@ io.on("connection", (socket) => {
     socket.to(socket.data.roomId).emit("pause");
   });
 
-  // 7. SEEK VIDEO
+  // 9. SEEK VIDEO
   socket.on("seek", (data) => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
@@ -302,7 +388,7 @@ io.on("connection", (socket) => {
     socket.to(socket.data.roomId).emit("seek", { time });
   });
 
-  // 8. CHANGE VIDEO
+  // 10. CHANGE VIDEO
   socket.on("change_video", (data) => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
@@ -311,23 +397,16 @@ io.on("connection", (socket) => {
 
     const videoId = data?.videoId;
 
-    if (
-      typeof videoId !== "string" ||
-      !/^[a-zA-Z0-9_-]{11}$/.test(videoId)
-    ) {
+    if (!isValidVideoId(videoId)) {
       socket.emit("error_message", "Invalid YouTube video ID");
       return;
     }
 
-    // Broadcast to everyone, including the Host
-    io.to(socket.data.roomId).emit("change_video", {
-      videoId,
-    });
-
+    io.to(socket.data.roomId).emit("change_video", { videoId });
     console.log(`Video changed to: ${videoId}`);
   });
 
-  // 9. DISCONNECT
+  // 11. DISCONNECT
   socket.on("disconnect", () => {
     const roomId = socket.data.roomId;
 
@@ -335,23 +414,20 @@ io.on("connection", (socket) => {
       const room = rooms[roomId];
 
       if (room.host === socket.id) {
-        io.to(roomId).emit(
-          "room_closed",
-          "Host disconnected. Room closed."
-        );
-
+        io.to(roomId).emit("room_closed", "Host disconnected. Room closed.");
         delete rooms[roomId];
-
         console.log(`Room ${roomId} closed`);
       } else {
         room.participants = room.participants.filter(
           (user) => user.userId !== socket.id
         );
 
-        io.to(roomId).emit(
-          "participants_updated",
-          room.participants
+        room.pendingRequests = room.pendingRequests.filter(
+          (request) => request.userId !== socket.id
         );
+
+        io.to(roomId).emit("participants_updated", room.participants);
+        io.to(roomId).emit("pending_requests_updated", room.pendingRequests);
 
         console.log(`${socket.data.username} left ${roomId}`);
       }
@@ -361,7 +437,6 @@ io.on("connection", (socket) => {
   });
 });
 
-// Render PORT
 const PORT = process.env.PORT || 5000;
 
 server.listen(PORT, () => {
