@@ -12,6 +12,8 @@ function App() {
   const [playbackStatus, setPlaybackStatus] = useState("Paused");
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [videoId, setVideoId] = useState("8QWwrmfh1Xc");
+  const [newVideoId, setNewVideoId] = useState("");
 
   const playerRef = useRef(null);
 
@@ -20,6 +22,18 @@ function App() {
     playerRef.current = player;
     setDuration(player.getDuration());
   };
+
+  const changeVideo = () => {
+  const id = newVideoId.trim();
+
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(id)) {
+    setMessage("Please enter a valid YouTube video ID");
+    return;
+  }
+
+  socket.emit("change_video", { videoId: id });
+  setNewVideoId("");
+};
 
   // Update video progress
   const updateVideoProgress = () => {
@@ -47,6 +61,12 @@ function App() {
       setParticipants(data.participants);
       setMessage("Room created successfully!");
     };
+    
+    const handleChangeVideo = ({ videoId }) => {
+  setVideoId(videoId);
+  setCurrentTime(0);
+  setPlaybackStatus("Paused");
+  };
 
     const handleRemovedFromRoom = (data) => {
    setMessage(data);
@@ -105,6 +125,7 @@ function App() {
     socket.on("pause", handlePause);
     socket.on("seek", handleSeek);
     socket.on("removed_from_room", handleRemovedFromRoom);
+    socket.on("change_video", handleChangeVideo);
 
     return () => {
       socket.off("room_created", handleRoomCreated);
@@ -117,6 +138,7 @@ function App() {
       socket.off("pause", handlePause);
       socket.off("seek", handleSeek);
       socket.off("removed_from_room", handleRemovedFromRoom);
+      socket.off("change_video", handleChangeVideo);
     };
   }, []);
 
@@ -223,7 +245,27 @@ function App() {
         <div>
           <h2>Room: {currentRoom}</h2>
 
-          <YouTubePlayer onReady={handlePlayerReady} />
+          <YouTubePlayer
+  videoId={videoId}
+  onReady={handlePlayerReady}
+/>
+
+{canControl && (
+  <div>
+    <h3>Change Video</h3>
+
+    <input
+      type="text"
+      placeholder="Enter YouTube Video ID"
+      value={newVideoId}
+      onChange={(e) => setNewVideoId(e.target.value)}
+    />
+
+    <button onClick={changeVideo}>
+      Change Video
+    </button>
+  </div>
+)}
 
           <p>{message}</p>
 

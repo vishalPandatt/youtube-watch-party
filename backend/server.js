@@ -6,13 +6,11 @@ const cors = require("cors");
 
 const app = express();
 
-// Allowed frontend URLs
 const allowedOrigins = [
   "http://localhost:5173",
   process.env.CLIENT_URL,
 ].filter(Boolean);
 
-// Middleware
 app.use(
   cors({
     origin: allowedOrigins,
@@ -22,10 +20,8 @@ app.use(
 
 app.use(express.json());
 
-// HTTP server
 const server = http.createServer(app);
 
-// Socket.IO server
 const io = new Server(server, {
   cors: {
     origin: allowedOrigins,
@@ -36,7 +32,6 @@ const io = new Server(server, {
 // Temporary in-memory room storage
 const rooms = {};
 
-// Health check route
 app.get("/", (req, res) => {
   res.send("Watch Party Server Running!");
 });
@@ -72,7 +67,7 @@ function canControlPlayback(socket) {
   );
 }
 
-// SOCKET CONNECTION
+// Socket connection
 io.on("connection", (socket) => {
   console.log("User connected:", socket.id);
 
@@ -217,19 +212,20 @@ io.on("connection", (socket) => {
     console.log(`${participant.username} is now ${role}`);
   });
 
-
-  // REMOVE PARTICIPANT (HOST ONLY)
-  socket.on("remove_participant", ({ userId }) => {
+  // 4. REMOVE PARTICIPANT
+  socket.on("remove_participant", (data) => {
+    const userId = data?.userId;
     const roomId = socket.data.roomId;
     const room = rooms[roomId];
 
-    // Only Host can remove participants
     if (!room || room.host !== socket.id) {
-      socket.emit("error_message", "Only Host can remove participants");
+      socket.emit(
+        "error_message",
+        "Only Host can remove participants"
+      );
       return;
     }
 
-    // Host cannot remove themselves
     if (!userId || userId === socket.id) {
       socket.emit("error_message", "Invalid participant");
       return;
@@ -246,7 +242,6 @@ io.on("connection", (socket) => {
 
     const targetSocket = io.sockets.sockets.get(userId);
 
-    // Remove participant from room data
     room.participants = room.participants.filter(
       (user) => user.userId !== userId
     );
@@ -262,25 +257,25 @@ io.on("connection", (socket) => {
       targetSocket.data.role = null;
     }
 
-    // Update remaining participants
-    io.to(roomId).emit("participants_updated", room.participants);
+    io.to(roomId).emit(
+      "participants_updated",
+      room.participants
+    );
 
     console.log(`${participant.username} was removed from ${roomId}`);
   });
 
-
-  // 4. PLAY VIDEO
+  // 5. PLAY VIDEO
   socket.on("play", () => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
       return;
     }
 
-    // Send to everyone else in the room
     socket.to(socket.data.roomId).emit("play");
   });
 
-  // 5. PAUSE VIDEO
+  // 6. PAUSE VIDEO
   socket.on("pause", () => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
@@ -290,7 +285,7 @@ io.on("connection", (socket) => {
     socket.to(socket.data.roomId).emit("pause");
   });
 
-  // 6. SEEK VIDEO
+  // 7. SEEK VIDEO
   socket.on("seek", (data) => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
@@ -307,7 +302,7 @@ io.on("connection", (socket) => {
     socket.to(socket.data.roomId).emit("seek", { time });
   });
 
-  // 7. CHANGE VIDEO
+  // 8. CHANGE VIDEO
   socket.on("change_video", (data) => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
@@ -324,19 +319,21 @@ io.on("connection", (socket) => {
       return;
     }
 
-    socket.to(socket.data.roomId).emit("change_video", {
+    // Broadcast to everyone, including the Host
+    io.to(socket.data.roomId).emit("change_video", {
       videoId,
     });
+
+    console.log(`Video changed to: ${videoId}`);
   });
 
-  // 8. DISCONNECT
+  // 9. DISCONNECT
   socket.on("disconnect", () => {
     const roomId = socket.data.roomId;
 
     if (roomId && rooms[roomId]) {
       const room = rooms[roomId];
 
-      // If host disconnects, close the room
       if (room.host === socket.id) {
         io.to(roomId).emit(
           "room_closed",
@@ -347,7 +344,6 @@ io.on("connection", (socket) => {
 
         console.log(`Room ${roomId} closed`);
       } else {
-        // Remove disconnected participant
         room.participants = room.participants.filter(
           (user) => user.userId !== socket.id
         );
@@ -365,7 +361,7 @@ io.on("connection", (socket) => {
   });
 });
 
-// Render provides its own PORT
+// Render PORT
 const PORT = process.env.PORT || 5000;
 
 server.listen(PORT, () => {
