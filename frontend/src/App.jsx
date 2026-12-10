@@ -10,12 +10,33 @@ function App() {
   const [participants, setParticipants] = useState([]);
   const [message, setMessage] = useState("");
   const [playbackStatus, setPlaybackStatus] = useState("Paused");
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
 
   const playerRef = useRef(null);
 
-  // Store YouTube player instance
+  // Store YouTube player
   const handlePlayerReady = (player) => {
     playerRef.current = player;
+    setDuration(player.getDuration());
+  };
+
+  // Update video progress
+  const updateVideoProgress = () => {
+    if (playerRef.current) {
+      setCurrentTime(playerRef.current.getCurrentTime());
+      setDuration(playerRef.current.getDuration());
+    }
+  };
+
+  // Seek video
+  const seekVideo = (time) => {
+    const newTime = Number(time);
+
+    playerRef.current?.seekTo(newTime, true);
+    setCurrentTime(newTime);
+
+    socket.emit("seek", { time: newTime });
   };
 
   // Listen for server events
@@ -52,8 +73,6 @@ function App() {
       setParticipants([]);
     };
 
-    // Receive playback events from server
-    // IMPORTANT: Do not emit events from these handlers.
     const handlePlay = () => {
       playerRef.current?.playVideo();
       setPlaybackStatus("Playing");
@@ -64,28 +83,49 @@ function App() {
       setPlaybackStatus("Paused");
     };
 
-    socket.on("play", handlePlay);
-    socket.on("pause", handlePause);
+    const handleSeek = (data) => {
+      playerRef.current?.seekTo(data.time, true);
+      setCurrentTime(data.time);
+    };
+
     socket.on("room_created", handleRoomCreated);
     socket.on("room_joined", handleRoomJoined);
     socket.on("participants_updated", handleParticipantsUpdated);
     socket.on("role_assigned", handleRoleAssigned);
     socket.on("error_message", handleError);
     socket.on("room_closed", handleRoomClosed);
+    socket.on("play", handlePlay);
+    socket.on("pause", handlePause);
+    socket.on("seek", handleSeek);
 
     return () => {
-      socket.off("play", handlePlay);
-      socket.off("pause", handlePause);
       socket.off("room_created", handleRoomCreated);
       socket.off("room_joined", handleRoomJoined);
       socket.off("participants_updated", handleParticipantsUpdated);
       socket.off("role_assigned", handleRoleAssigned);
       socket.off("error_message", handleError);
       socket.off("room_closed", handleRoomClosed);
+      socket.off("play", handlePlay);
+      socket.off("pause", handlePause);
+      socket.off("seek", handleSeek);
     };
   }, []);
 
-  // CREATE ROOM
+  // Track video progress every second
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (
+        playerRef.current &&
+        playerRef.current.getPlayerState() === 1
+      ) {
+        updateVideoProgress();
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  // Create room
   const createRoom = () => {
     if (!username.trim()) {
       setMessage("Please enter your username");
@@ -97,7 +137,7 @@ function App() {
     });
   };
 
-  // JOIN ROOM
+  // Join room
   const joinRoom = () => {
     if (!username.trim() || !roomId.trim()) {
       setMessage("Enter username and room ID");
@@ -110,7 +150,7 @@ function App() {
     });
   };
 
-  // PROMOTE PARTICIPANT
+  // Promote participant
   const assignModerator = (userId) => {
     socket.emit("assign_role", {
       userId,
@@ -118,25 +158,19 @@ function App() {
     });
   };
 
-  // PLAY VIDEO
+  // Play video
   const playVideo = () => {
-    // Play immediately in the current browser
     playerRef.current?.playVideo();
-
-    // Notify other users through server
     socket.emit("play");
   };
 
-  // PAUSE VIDEO
+  // Pause video
   const pauseVideo = () => {
-    // Pause immediately in the current browser
     playerRef.current?.pauseVideo();
-
-    // Notify other users through server
     socket.emit("pause");
   };
 
-  // Get current user's role
+  // Current user's role
   const currentUser = participants.find(
     (user) => user.userId === socket.id
   );
@@ -161,9 +195,7 @@ function App() {
           <br />
           <br />
 
-          <button onClick={createRoom}>
-            Create Room
-          </button>
+          <button onClick={createRoom}>Create Room</button>
 
           <br />
           <br />
@@ -174,9 +206,7 @@ function App() {
             onChange={(e) => setRoomId(e.target.value)}
           />
 
-          <button onClick={joinRoom}>
-            Join Room
-          </button>
+          <button onClick={joinRoom}>Join Room</button>
 
           <p>{message}</p>
         </div>
@@ -218,17 +248,28 @@ function App() {
 
           {canControl ? (
             <>
-              <button onClick={playVideo}>
-                Play
-              </button>
-
-              <button onClick={pauseVideo}>
-                Pause
-              </button>
+              <button onClick={playVideo}>Play</button>
+              <button onClick={pauseVideo}>Pause</button>
             </>
           ) : (
             <p>You can watch, but cannot control playback.</p>
           )}
+
+          <h3>Video Timeline</h3>
+
+          <input
+            type="range"
+            min="0"
+            max={duration || 0}
+            value={Math.min(currentTime, duration || 0)}
+            onChange={(e) => seekVideo(e.target.value)}
+            disabled={!canControl || !duration}
+          />
+
+          <p>
+            Current Position: {Math.floor(currentTime)} seconds /{" "}
+            {Math.floor(duration)} seconds
+          </p>
         </div>
       )}
     </div>

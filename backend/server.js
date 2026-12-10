@@ -278,6 +278,24 @@ io.on("connection", (socket) => {
 
     console.log("User disconnected:", socket.id);
   });
+
+  socket.on("seek", (data) => {
+  if (!canControlPlayback(socket)) {
+    socket.emit("error_message", "You cannot control playback");
+    return;
+  }
+
+  const time = Number(data?.time);
+
+  if (!Number.isFinite(time) || time < 0) {
+    return;
+  }
+
+  const roomId = socket.data.roomId;
+
+  socket.to(roomId).emit("seek", { time });
+});
+
 });
 
 // START SERVER
