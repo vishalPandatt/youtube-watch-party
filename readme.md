@@ -41,8 +41,7 @@ You will need Node.js and npm installed.
 ### 1. Clone the project
 
 ```bash
-git clone YOUR_GITHUB_REPOSITORY_URL
-cd YOUR_PROJECT_FOLDER
+git clone https://github.com/vishalPandatt/youtube-watch-party.git
 ```
 
 ### 2. Start the backend
@@ -111,13 +110,5 @@ Room and participant information is currently stored in memory on the backend. T
 ---
 
 Built as a full-stack project to practise React, Node.js, Express, and real-time communication with Socket.IO.
-"""
 
-pypandoc.convert_text(
-    readme,
-    "md",
-    format="md",
-    outputfile="/mnt/data/README.md",
-    extra_args=["--standalone"],
-)
-print("Created /mnt/data/README.md")
+Thank you!
