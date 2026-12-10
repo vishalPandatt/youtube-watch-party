@@ -6,21 +6,37 @@ const cors = require("cors");
 
 const app = express();
 
-app.use(cors());
+// Allowed frontend URLs
+const allowedOrigins = [
+  "http://localhost:5173",
+  process.env.CLIENT_URL,
+].filter(Boolean);
+
+// Middleware
+app.use(
+  cors({
+    origin: allowedOrigins,
+    methods: ["GET", "POST"],
+  })
+);
+
 app.use(express.json());
 
+// HTTP server
 const server = http.createServer(app);
 
+// Socket.IO server
 const io = new Server(server, {
   cors: {
-    origin: "http://localhost:5173",
+    origin: allowedOrigins,
     methods: ["GET", "POST"],
   },
 });
 
-// Temporary room storage
+// Temporary in-memory room storage
 const rooms = {};
 
+// Health check route
 app.get("/", (req, res) => {
   res.send("Watch Party Server Running!");
 });
@@ -61,14 +77,17 @@ io.on("connection", (socket) => {
   console.log("User connected:", socket.id);
 
   // 1. CREATE ROOM
-  socket.on("create_room", ({ username }) => {
+  socket.on("create_room", (data) => {
     if (socket.data.roomId) return;
+
+    const username = data?.username;
 
     if (typeof username !== "string" || !username.trim()) {
       socket.emit("error_message", "Invalid username");
       return;
     }
 
+    const cleanUsername = username.trim();
     const roomId = generateRoomId();
 
     rooms[roomId] = {
@@ -76,7 +95,7 @@ io.on("connection", (socket) => {
       participants: [
         {
           userId: socket.id,
-          username: username.trim(),
+          username: cleanUsername,
           role: "Host",
         },
       ],
@@ -85,7 +104,7 @@ io.on("connection", (socket) => {
     socket.join(roomId);
 
     socket.data.roomId = roomId;
-    socket.data.username = username.trim();
+    socket.data.username = cleanUsername;
     socket.data.role = "Host";
 
     socket.emit("room_created", {
@@ -93,12 +112,15 @@ io.on("connection", (socket) => {
       participants: rooms[roomId].participants,
     });
 
-    console.log(`${username} created room ${roomId}`);
+    console.log(`${cleanUsername} created room ${roomId}`);
   });
 
   // 2. JOIN ROOM
-  socket.on("join_room", ({ roomId, username }) => {
+  socket.on("join_room", (data) => {
     if (socket.data.roomId) return;
+
+    const username = data?.username;
+    let roomId = data?.roomId;
 
     if (
       typeof username !== "string" ||
@@ -111,6 +133,7 @@ io.on("connection", (socket) => {
 
     roomId = roomId.trim().toUpperCase();
 
+    const cleanUsername = username.trim();
     const room = rooms[roomId];
 
     if (!room) {
@@ -120,7 +143,7 @@ io.on("connection", (socket) => {
 
     const participant = {
       userId: socket.id,
-      username: username.trim(),
+      username: cleanUsername,
       role: "Participant",
     };
 
@@ -129,7 +152,7 @@ io.on("connection", (socket) => {
     socket.join(roomId);
 
     socket.data.roomId = roomId;
-    socket.data.username = username.trim();
+    socket.data.username = cleanUsername;
     socket.data.role = "Participant";
 
     socket.emit("room_joined", {
@@ -144,11 +167,14 @@ io.on("connection", (socket) => {
       room.participants
     );
 
-    console.log(`${username} joined room ${roomId}`);
+    console.log(`${cleanUsername} joined room ${roomId}`);
   });
 
   // 3. HOST ASSIGNS ROLE
-  socket.on("assign_role", ({ userId, role }) => {
+  socket.on("assign_role", (data) => {
+    const userId = data?.userId;
+    const role = data?.role;
+
     const roomId = socket.data.roomId;
     const room = rooms[roomId];
 
@@ -198,7 +224,8 @@ io.on("connection", (socket) => {
       return;
     }
 
-    io.to(socket.data.roomId).emit("play");
+    // Send to everyone else in the room
+    socket.to(socket.data.roomId).emit("play");
   });
 
   // 5. PAUSE VIDEO
@@ -208,30 +235,34 @@ io.on("connection", (socket) => {
       return;
     }
 
-    io.to(socket.data.roomId).emit("pause");
+    socket.to(socket.data.roomId).emit("pause");
   });
 
   // 6. SEEK VIDEO
-  socket.on("seek", ({ time }) => {
+  socket.on("seek", (data) => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
       return;
     }
+
+    const time = Number(data?.time);
 
     if (!Number.isFinite(time) || time < 0) {
       socket.emit("error_message", "Invalid seek position");
       return;
     }
 
-    io.to(socket.data.roomId).emit("seek", { time });
+    socket.to(socket.data.roomId).emit("seek", { time });
   });
 
   // 7. CHANGE VIDEO
-  socket.on("change_video", ({ videoId }) => {
+  socket.on("change_video", (data) => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
       return;
     }
+
+    const videoId = data?.videoId;
 
     if (
       typeof videoId !== "string" ||
@@ -241,7 +272,7 @@ io.on("connection", (socket) => {
       return;
     }
 
-    io.to(socket.data.roomId).emit("change_video", {
+    socket.to(socket.data.roomId).emit("change_video", {
       videoId,
     });
   });
@@ -253,6 +284,7 @@ io.on("connection", (socket) => {
     if (roomId && rooms[roomId]) {
       const room = rooms[roomId];
 
+      // If host disconnects, close the room
       if (room.host === socket.id) {
         io.to(roomId).emit(
           "room_closed",
@@ -263,6 +295,7 @@ io.on("connection", (socket) => {
 
         console.log(`Room ${roomId} closed`);
       } else {
+        // Remove disconnected participant
         room.participants = room.participants.filter(
           (user) => user.userId !== socket.id
         );
@@ -278,28 +311,10 @@ io.on("connection", (socket) => {
 
     console.log("User disconnected:", socket.id);
   });
-
-  socket.on("seek", (data) => {
-  if (!canControlPlayback(socket)) {
-    socket.emit("error_message", "You cannot control playback");
-    return;
-  }
-
-  const time = Number(data?.time);
-
-  if (!Number.isFinite(time) || time < 0) {
-    return;
-  }
-
-  const roomId = socket.data.roomId;
-
-  socket.to(roomId).emit("seek", { time });
 });
 
-});
-
-// START SERVER
-const PORT = 5000;
+// Render provides its own PORT
+const PORT = process.env.PORT || 5000;
 
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
