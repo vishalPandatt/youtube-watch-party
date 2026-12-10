@@ -20,7 +20,6 @@ const io = new Server(server, {
   cors: { origin: allowedOrigins, methods: ["GET", "POST"] },
 });
 
-// Temporary in-memory room storage
 const rooms = {};
 
 app.get("/", (req, res) => {
@@ -73,7 +72,6 @@ function performApprovedAction(roomId, action, payload) {
 io.on("connection", (socket) => {
   console.log("User connected:", socket.id);
 
-  // 1. CREATE ROOM
   socket.on("create_room", (data) => {
     if (socket.data.roomId) return;
 
@@ -108,7 +106,6 @@ io.on("connection", (socket) => {
     console.log(`${cleanUsername} created room ${roomId}`);
   });
 
-  // 2. JOIN ROOM
   socket.on("join_room", (data) => {
     if (socket.data.roomId) return;
 
@@ -158,7 +155,7 @@ io.on("connection", (socket) => {
     console.log(`${cleanUsername} joined room ${roomId}`);
   });
 
-  // 3. HOST ASSIGNS ROLE
+  
   socket.on("assign_role", (data) => {
     const userId = data?.userId;
     const role = data?.role;
@@ -198,7 +195,6 @@ io.on("connection", (socket) => {
     console.log(`${participant.username} is now ${role}`);
   });
 
-  // 4. REMOVE PARTICIPANT
   socket.on("remove_participant", (data) => {
     const userId = data?.userId;
     const roomId = socket.data.roomId;
@@ -249,7 +245,6 @@ io.on("connection", (socket) => {
     console.log(`${participant.username} was removed from ${roomId}`);
   });
 
-  // 5. PARTICIPANT REQUESTS AN ACTION
   socket.on("request_action", (data) => {
     const roomId = socket.data.roomId;
     const room = rooms[roomId];
@@ -301,7 +296,6 @@ io.on("connection", (socket) => {
     );
   });
 
-  // 6. HOST OR MODERATOR APPROVES / REJECTS
   socket.on("respond_to_request", (data) => {
     const roomId = socket.data.roomId;
     const room = rooms[roomId];
@@ -351,7 +345,6 @@ io.on("connection", (socket) => {
     );
   });
 
-  // 7. PLAY VIDEO
   socket.on("play", () => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
@@ -361,7 +354,6 @@ io.on("connection", (socket) => {
     socket.to(socket.data.roomId).emit("play");
   });
 
-  // 8. PAUSE VIDEO
   socket.on("pause", () => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
@@ -371,7 +363,6 @@ io.on("connection", (socket) => {
     socket.to(socket.data.roomId).emit("pause");
   });
 
-  // 9. SEEK VIDEO
   socket.on("seek", (data) => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
@@ -388,7 +379,6 @@ io.on("connection", (socket) => {
     socket.to(socket.data.roomId).emit("seek", { time });
   });
 
-  // 10. CHANGE VIDEO
   socket.on("change_video", (data) => {
     if (!canControlPlayback(socket)) {
       socket.emit("error_message", "Permission denied");
@@ -406,7 +396,6 @@ io.on("connection", (socket) => {
     console.log(`Video changed to: ${videoId}`);
   });
 
-  // 11. DISCONNECT
   socket.on("disconnect", () => {
     const roomId = socket.data.roomId;
 

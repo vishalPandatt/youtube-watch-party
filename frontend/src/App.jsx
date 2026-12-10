@@ -16,7 +16,6 @@ function App() {
   const [videoId, setVideoId] = useState("8QWwrmfh1Xc");
   const [newVideoId, setNewVideoId] = useState("");
 
-  // Approval request state
   const [pendingRequests, setPendingRequests] = useState([]);
   const [requestedVideoId, setRequestedVideoId] = useState("");
   const [requestedSeekTime, setRequestedSeekTime] = useState("");
@@ -57,12 +56,10 @@ function App() {
     socket.emit("seek", { time: newTime });
   };
 
-  // Participant sends an action for approval
   const requestAction = (action, payload = {}) => {
     socket.emit("request_action", { action, payload });
   };
 
-  // Host or Moderator approves/rejects a request
   const respondToRequest = (requestId, approved) => {
     socket.emit("respond_to_request", {
       requestId,
@@ -288,7 +285,7 @@ function App() {
 
           <h3>Your Role: {currentRole}</h3>
 
-          {/* Host and Moderator approval panel */}
+          {}
           {canControl && (
             <div>
               <hr />
